@@ -39,7 +39,6 @@ const LISTS={
   "Put on your pants, and then press Done.",
   {text:"Put on your light jacket, and then press Done.",tempBelow:60}, // outside < 60°F
   "Put the towel back inside the bathroom.",
-  {weather:true},
   {text:"Put on your socks.",days:[1,2,3,4,5]}, // weekdays only
   "Comb your hair.",
   // Sunday laundry after combing, then silent breakfast (no Swami on laundry day)
