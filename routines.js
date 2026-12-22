@@ -37,7 +37,7 @@ const LISTS={
   "Put on your underwear, and then press Done.",
   "Put on your shirt, and then press Done.",
   "Put on your pants, and then press Done.",
-  {text:"Put on your light jacket, and then press Done.",tempBelow:60}, // outside < 60°F
+  {text:"Put on your light jacket, and then press Done.",tempBelow:66}, // outside <= 65°F
   "Put the towel back inside the bathroom.",
   {text:"Put on your socks.",days:[1,2,3,4,5]}, // weekdays only
   "Comb your hair.",
