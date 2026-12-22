@@ -1,4 +1,6 @@
-const CHECKIN_MS=150000, CALM=["Good.","Nice and easy.","Well done.","Lovely."], PRAISE=["Great job!","Well done!","Awesome!","Nice work!","You're doing great!","Fantastic!"];
+const CHECKIN_MS=60000, REMINDER_STEPS_MS=[60000,50000,40000,30000,20000,10000];
+function reminderGapMs(k){return REMINDER_STEPS_MS[Math.min(Math.max(0,k),REMINDER_STEPS_MS.length-1)]}
+const  CALM=["Good.","Nice and easy.","Well done.","Lovely."], PRAISE=["Great job!","Well done!","Awesome!","Nice work!","You're doing great!","Fantastic!"];
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let lastErr=null,stepT=[],rec,listening=false,speaking=false,paused=false,active=false,list=null,i=0,timer,checks=0,wake;
@@ -133,33 +135,8 @@ const T=x=>typeof x==='string'?x:x.weather?weatherText():x.text, cur=()=>LISTS[l
 const needsDone=x=>!inShower(x)&&!(typeof x==='object'&&x.auto===true)&&!/done/i.test(T(x))&&!/\?\s*$/.test(T(x));
 const withDone=(t,x)=>{const b=String(t).replace(/[.!?]+$/,'');return needsDone(x)?b+', and then press Done.':P_(String(t))};
 const stepVoice=x=>withDone(x.speak||T(x),x), stepLabel=x=>withDone(T(x),x);
-// ---------- Attention chime + name before "Still on…?" reminders ----------
-// Plays through an <audio> element (not Web Audio) so it follows the media volume like the voice.
-// Reminders 1–2: soft two-note chime. Reminder 3+: brighter three-note chime. Bedtime is a little quieter.
-const Chime={els:{},last:'',
-  // Each sound is a tiny generated WAV: (t)=>sample, length in seconds. No files to download.
-  SOUNDS:{
-    soft:[1.1,t=>Chime.notes(t,[880,1175])],
-    strong:[1.4,t=>Chime.notes(t,[784,988,1319])],
-    bell:[1.6,t=>[1,2.76,5.4].reduce((x,m,j)=>x+Math.sin(2*Math.PI*660*m*t)*Math.exp(-t*(2+j*2))/(j+1),0)],
-    whistle:[0.9,t=>Math.sin(2*Math.PI*(1200*t+900*t*t*2))*Math.min(1,t*20)*Math.max(0,1-t/0.9)],
-    drum:[0.8,t=>[0,0.2].reduce((x,s0)=>x+(t>=s0?Math.sin(2*Math.PI*(110-40*(t-s0))*(t-s0))*Math.exp(-(t-s0)*9):0),0)*1.6],
-    ding:[1.0,t=>[0,0.18,0.36].reduce((x,s0)=>x+(t>=s0?Math.sin(2*Math.PI*1568*(t-s0))*Math.exp(-(t-s0)*7):0),0)],
-    boing:[0.9,t=>Math.sin(2*Math.PI*(300+120*Math.sin(t*28))*t)*Math.exp(-t*3)]},
-  notes(t,f){return f.reduce((x,hz,j)=>{const s0=j*0.28;if(t<s0)return x;const d=t-s0;return x+Math.sin(2*Math.PI*hz*d)*Math.exp(-d*4)*(d<0.01?d/0.01:1)},0)},
-  wav(kind){const [len,fn]=this.SOUNDS[kind],sr=22050,n=Math.floor(sr*len),b=new ArrayBuffer(44+n*2),v=new DataView(b);
-    const w=(o,t)=>{for(let k=0;k<t.length;k++)v.setUint8(o+k,t.charCodeAt(k))};
-    w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
-    v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
-    for(let k=0;k<n;k++)v.setInt16(44+k*2,Math.max(-1,Math.min(1,fn(k/sr)*0.45))*32767,true);
-    return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))},
-  el(kind){if(!this.els[kind]){const a=new Audio(this.wav(kind));a.preload='auto';this.els[kind]=a}return this.els[kind]},
-  unlock(){Object.keys(this.SOUNDS).forEach(k=>{try{const a=this.el(k);a.muted=true;const p=a.play();p&&p.then(()=>{a.pause();a.currentTime=0;a.muted=false}).catch(()=>{a.muted=false})}catch(e){}})},
-  play(kind,vol){try{const a=this.el(kind);a.muted=false;a.volume=vol!=null?vol:(list==='bedtime routine'?0.7:1);a.currentTime=0;const p=a.play();p&&p.catch(()=>{})}catch(e){}},
-  // Nag mode: a different sound than last time, at a random volume (35–100%), so it never becomes background noise
-  random(){const ks=['soft','strong','bell','whistle','drum','ding','boing'].filter(k=>k!==this.last);const k=ks[Math.floor(Math.random()*ks.length)];this.last=k;
-    this.play(k,0.4+Math.random()*0.6)}
-};
+// ---------- Friendly neutral voice reminders (no high-pitched chimes/sounds) ----------
+const Chime={unlock(){},play(){},random(){}};
 let hardNext=false;
 function kidName(){try{return(localStorage.kidName||'').trim()}catch(e){return''}}
 const OVERDUE_GAP=15000;
@@ -178,11 +155,11 @@ function jolt(k){const st=nagStage(k),dad=st.startsWith('dad'),v=pickVoice(dad?D
  const drop=dad&&!v?0.2:0; // no male voice installed → same voice, deeper
  nextTone={voice:v,pitch:Math.max(0.1,R_(T[0],T[1])-drop),rate:R_(T[2],T[3])}}
 try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}
-function nudge(msg,n,nag,k){const at=i,l=list;if(nag)Chime.random();else Chime.play(n>=3?'strong':'soft');const nm=kidName();
- setTimeout(()=>{if(active&&!paused&&i===at&&list===l){say(nm?nm+', '+(/^I\b/.test(msg)?msg:msg.charAt(0).toLowerCase()+msg.slice(1)):msg)}},1100)}
+function nudge(msg){if(!active||paused)return;const nm=kidName();
+ say(nm?nm+', '+(/^I\b/.test(msg)?msg:msg.charAt(0).toLowerCase()+msg.slice(1)):msg)}
 function later(ms,f){stepT.push(setTimeout(()=>{if(active&&!paused)f()},ms))}
 function clearStep(){stepT.forEach(clearTimeout);stepT=[]}
-function runStep(intro){clearStep();const x=cur();if(typeof x==='object'&&x.pre){if(intro||x.lead)say((intro?intro+' ':'')+(x.lead||''));later(x.pre,()=>speakStep(''))}else speakStep(intro?intro+' ':'')}
+function runStep(intro){clearStep();resetCheck();const x=cur();if(typeof x==='object'&&x.pre){if(intro||x.lead)say((intro?intro+' ':'')+(x.lead||''));later(x.pre,()=>speakStep(''))}else speakStep(intro?intro+' ':'')}
 function speakStep(intro){const x=cur(),me=i,first=i===0&&!firstDone,sh=showerOf(x);
  const afterSay=()=>{if(first)firstDone=true;if(i!==me||!list)return;
   if(typeof x==='object'&&x.hold){const gap=x.gap||120000,prompt=x.prompt||'Press Done when you are ready.';
@@ -200,12 +177,11 @@ function speakStep(intro){const x=cur(),me=i,first=i===0&&!firstDone,sh=showerOf
    if((list==='bedtime routine'&&x.auto==='orDone')||x.nag){let k=0;const over=()=>{if(i!==me)return;k++;
      const lab=stepLabel(x).replace(/[.!?]$/,'').replace(/, and then press done$/i,'');
      const what=x.hardStop?(x.hardNext||'').replace(/[.!?]$/,''):lab,w=what.toLowerCase(),
-       V=[`${what}. Press done.`,`Time to ${w}. Press done.`,`Still on ${w}? Press done when you finish.`,`${what}, then press done.`,`Let's ${w} now. Press done.`,`Reminder: ${w}. Press done.`];
-     let msg;
-     if(x.hardStop&&k===1)msg=x.hardStop+' '+what+'. Press done.';else{let j;do{j=Math.floor(Math.random()*V.length)}while(V.length>1&&j===lastV);lastV=j;msg=V[j]}
-     nudge(msg,3,true,k);
-     later(OVERDUE_GAP-5000+Math.floor(Math.random()*10001),over)};let lastV=-1;return over()} // 10–20 s, random each time
-   if(x.hardStop){Chime.play('strong');return setTimeout(()=>{if(i===me&&active&&!paused){hardNext=true;next()}},1100)}
+       V=[`When you're ready, ${w}, and then press Done.`,`Friendly reminder: ${w}, and then press Done.`,`Let's move to the next step. ${what}, and then press Done.`,`${what}, and then press Done.`];
+     const msg=(x.hardStop&&k===1)?(x.hardStop+' '+what+', and then press Done.'):V[(k-1)%V.length];
+     nudge(msg);
+     later(reminderGapMs(k-1),over)};return over()} // 60s -> 50s -> 40s -> 30s -> 20s -> 10s
+   if(x.hardStop){hardNext=true;return next()}
    next()};
   let extra=0;
   const rep=()=>{if(n<(x.repeat||1)){n++;later(x.gap||20000,()=>{if(i!==me)return;say(sayHint(n),rep)})}
@@ -294,9 +270,9 @@ function next(){const prev=cur();clearStep();
  if(isSilent(cur()))return runStep('');
  runStep(p+(left===1?' Last one!':(i===Math.floor(s.length/2)?' Halfway there!':'')))}
 function resetCheck(){clearTimeout(timer);checks=0}
-function armCheck(){clearTimeout(timer);if(!active||paused||timed())return;if(isSilent(cur())||isOnce(cur()))return;timer=setTimeout(()=>{checks++;
- if(list){const t=T(cur()),lab=stepLabel(cur()),hasDone=/done/i.test(lab),q=/\?\s*$/.test(t),s=t.toLowerCase().replace(/[.!?]$/,"");nudge(hasDone?(checks<3?`Still on that step? ${lab}`:lab):(q?t+' Press done.':(checks<3?`Still on ${s}? Press done.`:`Still here. ${t.replace(/[.!?]$/,'')}. Press done.`)),checks)}
- else say('Which list would you like to do? Say '+names()+'.');armCheck()},checkMs())}
+function armCheck(){clearTimeout(timer);if(!active||paused||timed())return;if(isSilent(cur())||isOnce(cur()))return;const gap=reminderGapMs(checks);timer=setTimeout(()=>{checks++;
+ if(list){const lab=stepLabel(cur()),V=[`When you're ready, ${lab}`,`Friendly reminder: ${lab}`,`Let's move to the next step. ${lab}`,lab];nudge(V[(checks-1)%V.length])}
+ else say('Which list would you like to do? Say '+names()+'.');armCheck()},gap)}
 function stop(){if(HAS_ADAPT){Adapt.abandon();Adapt.resume()}active=false;paused=false;clearTimeout(timer);clearStep();Water.stop();try{rec&&rec.abort()}catch(e){}
  setPausedUI(false);
  say('Okay, stopping. Great work today. Tap start whenever you want to go again.');
