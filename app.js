@@ -131,7 +131,8 @@ function onWaterOff(){
 }
 const OFF_EXTRA=4,OFF_EXTRA_GAP=15000; // extra "turn off" reminders when the mic still hears water (then exit anyway)
 
-const T=x=>typeof x==='string'?x:x.weather?weatherText():x.text, cur=()=>LISTS[list][i], timed=()=>list&&cur()&&typeof cur()==='object'&&cur().wait;
+const tempPrefix=x=>(x&&typeof x==='object'&&x.tempBelow!=null&&TEMP!=null)?`It's about ${Math.round(TEMP)} degrees outside. `:'';
+const T=x=>typeof x==='string'?x:x.weather?weatherText():tempPrefix(x)+x.text, cur=()=>LISTS[list][i], timed=()=>list&&cur()&&typeof cur()==='object'&&cur().wait;
 const needsDone=x=>!inShower(x)&&!(typeof x==='object'&&x.auto===true)&&!/done/i.test(T(x))&&!/\?\s*$/.test(T(x));
 const withDone=(t,x)=>{const b=String(t).replace(/[.!?]+$/,'');return needsDone(x)?b+', and then press Done.':P_(String(t))};
 const stepVoice=x=>withDone(x.speak||T(x),x), stepLabel=x=>withDone(T(x),x);
@@ -240,6 +241,7 @@ function begin(k){ORIG[k]=ORIG[k]||LISTS[k];const d=new Date().getDay();
  LISTS[k]=ORIG[k].filter(x=>{if(x&&x.days&&!x.days.includes(d))return false;
   if(x&&x.weather&&TEMP!=null&&TEMP>=65)return false;
   if(x&&x.tempBelow!=null&&!tempStepOk(x))return false;return true});list=k;i=0;$('list').textContent=k;show();
+ if(TEMP==null)getWeather();
  const nm=(($('kidname')&&$('kidname').value)||'').trim();try{localStorage.kidName=nm}catch(e){}
  const g=k==='bedtime routine'?"Hi"+(nm?' '+nm:'')+". It's time to get ready for bed. Take a deep breath. We'll go nice and slow.":"Good morning"+(nm?', '+nm:'')+"! Let's get ready for the day. Take a moment.";
  say(g,()=>setTimeout(()=>{if(list===k&&i===0)runStep("Here's your first step.")},4000))}
