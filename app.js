@@ -254,9 +254,11 @@ function adaptKey(){return LISTS[list]&&Adapt.stepKey(LISTS[list],i,y=>typeof y=
 function adaptStart(){if(!HAS_ADAPT)return;if(!list||!LISTS[list])return Adapt.abandon();if(adaptable(cur()))Adapt.start('vs:'+list,adaptKey(),CHECKIN_MS);else Adapt.abandon()}
 function checkMs(){return HAS_ADAPT&&list&&LISTS[list]&&adaptable(cur())?Adapt.interval('vs:'+list,adaptKey(),CHECKIN_MS):CHECKIN_MS}
 function showerUI(){const d=document.querySelector('[data-c="done"]'),on=!!(list&&inShower(cur()));
- if(d){d.disabled=on;d.style.opacity=on?'.35':''}
+ // v: touch Done stays available during timed shower steps (voice "done" is still ignored); Skip shower only inside the timed block
+ if(d){d.disabled=false;d.style.opacity=''}
+ const sk=$('skipShowerBtn');if(sk)sk.style.display=on?'':'none';
  if(paused)return;const st=$('status');
- if(on)st.innerHTML='<span class=off>🚿 Shower steps are timed. Leave the phone outside. Done comes back when you are out.</span>';
+ if(on)st.innerHTML='<span class=off>🚿 Shower steps are timed automatically. Tap Done to move ahead, or Skip shower if already done.</span>';
  else if(st&&/🚿/.test(st.textContent))st.innerHTML='<span class=off>Press Done when you finish each step.</span>'}
 function bar(){const n=list?LISTS[list].length:1,d=list?i:0;$('bar').style.width=(d/n*100)+'%';$('count').textContent=list?`Step ${i+1} of ${n}`:''}
 function next(){const prev=cur();clearStep();
@@ -312,7 +314,17 @@ $('start').onclick=async()=>{
  active=true;paused=false;keepAwake();
  if(SR){const r=await primeRec();if(r==='not-allowed'||r==='service-not-allowed'){localStorage.mode='touch';say("Voice listening isn't available, so press done after each step.",()=>ask());return}}
  ask()};
-document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>handle(b.dataset.c==='done'?'done':b.dataset.c));
+// Touch Done is separate from voice: tapping Done during a timed shower step moves to the next shower step.
+function onDoneClick(){if(active&&list&&!paused&&inShower(cur())){clearStep();clearTimeout(timer);sayId++;try{speechSynthesis.cancel()}catch(e){}speaking=false;return next()}
+ return handle('done')}
+// Skip shower: jump past the remaining timed shower steps straight to the "step out" exit step (or the next non-shower step).
+function skipShower(){if(!active||!list||!inShower(cur()))return;
+ if(paused){$('status').innerHTML='<span class=off>⏸ Paused — press Resume</span>';return}
+ clearStep();clearTimeout(timer);sayId++;try{speechSynthesis.cancel()}catch(e){}speaking=false;
+ const s=LISTS[list];while(i<s.length&&inShower(s[i]))i++;
+ if(i>=s.length){i=s.length-1;return next()}
+ show();runStep('')}
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>b.dataset.c==='done'?onDoneClick():b.dataset.c==='skipShower'?skipShower():handle(b.dataset.c));
 
 try{const n=$('kidname');if(n&&localStorage.kidName)n.value=localStorage.kidName}catch(e){}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&active)keepAwake()});
